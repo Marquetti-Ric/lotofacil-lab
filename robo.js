@@ -425,7 +425,7 @@
     return "<" + el.tagName.toLowerCase() + at + (r.width ? " [" + Math.round(r.width) + "x" + Math.round(r.height) + "]" : "") + ">" + t + filhos + "</" + el.tagName.toLowerCase() + ">";
   }
   function diagnostico() {
-    var g = jogoDaPagina(), d = { robo: "v8", rota: location.hash || location.pathname, titulo: document.title, detectado: detectar(), escolhido: g };
+    var g = jogoDaPagina(), d = { robo: "v9", rota: location.hash || location.pathname, titulo: document.title, detectado: detectar(), escolhido: g };
     d.titulos = Array.prototype.slice.call(document.querySelectorAll("h1, h2, h3")).filter(vis).slice(0, 6).map(function (h) { return h.innerText.trim().slice(0, 60); });
     if (g) {
       mapa = mapear(g);
@@ -526,6 +526,19 @@
   }
   var assinatura = function () { var l = lerLinhas(); return l && l.length ? JSON.stringify(l) : ""; };
 
+  /* "Nome da aba" (window.name) sobrevive ao F5 mesmo quando o site limpa o armazenamento: guarda um mapa nosso */
+  function wnMapa() { try { var w = String(window.name || ""); if (w.indexOf("lflab:") !== 0) return w ? null : {}; var m = JSON.parse(w.slice(6)); return m && !m.ts ? m : { "lflab-premios": m }; } catch (x) { return {}; } }
+  function wnGet(k) { var m = wnMapa(); return m ? m[k] || null : null; }
+  function wnSet(k, v) { var m = wnMapa(); if (!m) return; if (v == null) delete m[k]; else m[k] = v; try { window.name = Object.keys(m).length ? "lflab:" + JSON.stringify(m) : ""; } catch (x) {} }
+  function guardar(k, v) { var s = JSON.stringify(v); try { localStorage.setItem(k, s); } catch (x) {} try { sessionStorage.setItem(k, s); } catch (x) {} wnSet(k, v); }
+  function lerGuardado(k) {
+    var c = [];
+    try { c.push(JSON.parse(localStorage.getItem(k) || "null")); } catch (x) {}
+    try { c.push(JSON.parse(sessionStorage.getItem(k) || "null")); } catch (x) {}
+    c.push(wnGet(k));
+    return c.filter(function (e) { return e && e.ts && Date.now() - e.ts < 24 * 3600e3; }).sort(function (a, b) { return b.ts - a.ts; })[0] || null;
+  }
+  function apagarGuardado(k) { try { localStorage.removeItem(k); } catch (x) {} try { sessionStorage.removeItem(k); } catch (x) {} wnSet(k, null); }
   /* Progresso guardado em 3 lugares (o site pode limpar o armazenamento ao recarregar; o "nome da aba" sobrevive ao F5) */
   var CHAVE = "lflab-premios";
   function selectsD() { return Array.prototype.filter.call(qa("select"), function (x) { return !box || !box.contains(x); }); }
@@ -534,7 +547,7 @@
     var cands = [];
     try { cands.push(JSON.parse(localStorage.getItem(CHAVE) || "null")); } catch (x) {}
     try { cands.push(JSON.parse(sessionStorage.getItem(CHAVE) || "null")); } catch (x) {}
-    try { if (String(window.name).indexOf("lflab:") === 0) cands.push(JSON.parse(window.name.slice(6))); } catch (x) {}
+    try { var wn = wnGet(CHAVE); if (wn) cands.push(wn); } catch (x) {}
     var e = cands.filter(function (c) { return c && c.ts && Date.now() - c.ts < 12 * 3600e3; }).sort(function (a, b) { return b.ts - a.ts; })[0] || null;
     if (e && !e.vistas) { e.vistas = {}; (e.todas || []).forEach(function (r) { var k = JSON.stringify({ data: r.data, mod: r.mod, aposta: r.aposta, concurso: r.concurso, sit: r.sit }); e.vistas[k] = 1; }); }
     return e;
@@ -544,12 +557,12 @@
     var s = JSON.stringify({ ts: e.ts, todas: e.todas, parou: e.parou, total: e.total, filtros: e.filtros });
     try { localStorage.setItem(CHAVE, s); } catch (x) {}
     try { sessionStorage.setItem(CHAVE, s); } catch (x) {}
-    try { if (!window.name || String(window.name).indexOf("lflab:") === 0) window.name = "lflab:" + s; } catch (x) {}
+    wnSet(CHAVE, JSON.parse(s));
   }
   function apagarEstado() {
     try { localStorage.removeItem(CHAVE); } catch (x) {}
     try { sessionStorage.removeItem(CHAVE); } catch (x) {}
-    try { if (String(window.name).indexOf("lflab:") === 0) window.name = ""; } catch (x) {}
+    wnSet(CHAVE, null);
   }
   var estado = lerEstado();
   // devolve os filtros (período, modalidade...) ao que eram e toca em Aplicar
@@ -716,7 +729,7 @@
     return typeof v;
   }
   async function diagPremios() {
-    var d = { robo: "v8", rota: location.hash, tabela: (lerLinhas() || []).length + " linhas", paginacao: null, selects: [], aplicar: desc(botaoD(/^APLICAR$/)), guardado: null, pedidos: [], moldura: null };
+    var d = { robo: "v9", rota: location.hash, tabela: (lerLinhas() || []).length + " linhas", paginacao: null, selects: [], aplicar: desc(botaoD(/^APLICAR$/)), guardado: null, pedidos: [], moldura: null };
     var pg = paginacao(); if (pg) d.paginacao = "página " + pg.atual + " de " + pg.total;
     d.selects = selectsD().map(function (s, i) { return { i: i, id: s.id || "", ng: s.getAttribute("ng-model") || s.getAttribute("formcontrolname") || s.getAttribute("name") || "", atual: s.options[s.selectedIndex] ? s.options[s.selectedIndex].text.trim() : "", opcoes: Array.prototype.map.call(s.options, function (o) { return o.text.trim(); }).slice(0, 15) }; });
     var e = lerEstado(); if (e) d.guardado = { parou: e.parou, total: e.total, filtros: e.filtros, apostas: (e.todas || []).length };
@@ -789,9 +802,9 @@
   box.id = "lflab-robo";
   var opts = "<option value='auto'>Automático</option>" + Object.keys(JOGOS).map(function (k) { return "<option value='" + k + "'>" + JOGOS[k].nome + "</option>"; }).join("");
   box.innerHTML = "<style>" + css + "</style><button class='x' title='Fechar'>×</button>" +
-    "<h3>Robô do Lotofácil Lab <small style='font-weight:400;color:#888'>v8</small></h3><div class='row'><span>Modalidade:</span><select class='modal'>" + opts + "</select><span class='jogo small'></span></div>" +
+    "<h3>Robô do Lotofácil Lab <small style='font-weight:400;color:#888'>v9</small></h3><div class='row'><span>Modalidade:</span><select class='modal'>" + opts + "</select><span class='jogo small'></span></div>" +
     "<textarea placeholder='Cole aqui os jogos, um por linha.\nEx.: 01 02 05 07 09 10 13 14 16 18 20 22 23 24 25'></textarea>" +
-    "<div class='row'><button class='sec colar'>Colar</button><button class='go ir'>Colocar no carrinho</button><button class='sec parar' hidden>Parar</button><button class='sec diag'>Diagnóstico</button></div><div class='row'><button class='go premios' style='background:#19794a'>Conferir prêmios não resgatados</button><button class='sec recomecar' hidden>Recomeçar</button><label style='font-size:12.5px'><input type='checkbox' class='autoRec' checked> recarregar a lista sozinho quando o site ficar lento</label><label style='font-size:12.5px'><input type='checkbox' class='atalho' checked> usar o filtro “Premiadas” da Caixa, se houver</label></div>" +
+    "<div class='row'><button class='sec colar'>Colar</button><button class='go ir'>Colocar no carrinho</button><button class='sec doInicio' hidden>Do início</button><button class='sec parar' hidden>Parar</button><button class='sec diag'>Diagnóstico</button></div><div class='row'><button class='go premios' style='background:#19794a'>Conferir prêmios não resgatados</button><button class='sec recomecar' hidden>Recomeçar</button><label style='font-size:12.5px'><input type='checkbox' class='autoRec' checked> recarregar a lista sozinho quando o site ficar lento</label><label style='font-size:12.5px'><input type='checkbox' class='atalho' checked> usar o filtro “Premiadas” da Caixa, se houver</label></div>" +
     "<div class='bar'><i></i></div><div class='log'>Entre na sua conta, abra a página da modalidade e cole os jogos. O robô só monta o carrinho: a conferência e o pagamento são seus.</div>";
   document.body.appendChild(box);
   var $ = function (s) { return box.querySelector(s); };
@@ -839,6 +852,25 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(function () {});
   };
 
+  /* Carrinho: lembra a lista e quantos jogos já foram, para continuar depois (até de um F5) */
+  var KC = "lflab-carrinho";
+  function assinaturaLista(g, jogos) { var s = g + "|" + jogos.map(function (j) { return j.d.join(",") + (j.t.length ? "+" + j.t.join(",") : ""); }).join(";"); var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return g + ":" + jogos.length + ":" + h; }
+  function progressoCarrinho(g, jogos) { var e = lerGuardado(KC); return e && e.sig === assinaturaLista(g, jogos) ? e : null; }
+  function atualizarBotaoCarrinho() {
+    var e = lerGuardado(KC);
+    if (e && e.texto && !$("textarea").value.trim()) $("textarea").value = e.texto;
+    var g = jogoDaPagina(), lido = g ? lerJogos($("textarea").value, g) : null, pr = lido && lido.jogos.length ? progressoCarrinho(g, lido.jogos) : null;
+    if (pr && pr.feitos > 0 && pr.feitos < lido.jogos.length) { $(".ir").textContent = "Continuar do jogo " + (pr.feitos + 1) + " de " + lido.jogos.length; $(".doInicio").hidden = false; }
+    else { $(".ir").textContent = "Colocar no carrinho"; $(".doInicio").hidden = true; }
+  }
+  // texto de aviso que o site mostrar (janela, alerta, faixa de mensagem)
+  function mensagemTela() {
+    var els = document.querySelectorAll("[role=dialog], [role=alert], [role=alertdialog], .modal, .alert, .toast, .snackbar, .mat-snack-bar-container, .swal2-popup, [class*='mensagem' i], [class*='notific' i], [class*='erro' i], [class*='aviso' i]");
+    var out = [];
+    Array.prototype.forEach.call(els, function (e) { if (!vis(e) || box.contains(e)) return; var t = (e.innerText || "").replace(/\s+/g, " ").trim(); if (t && t.length > 8 && t.length < 400 && out.indexOf(t) < 0) out.push(t); });
+    return out.slice(0, 3).join(" | ");
+  }
+  var limiteDiario = function () { return dinheiro(/Limite di[aá]rio de apostas[^R$]*R\$\s*([\d.,]+)/i); };
   $(".ir").onclick = async function () {
     var g = jogoDaPagina();
     if (!g) { log("Não reconheci a modalidade desta página. Escolha no seletor \"Modalidade\" e clique de novo."); return; }
@@ -850,9 +882,14 @@
     if (lido.ruins.length) log("Ignorando linhas inválidas: " + lido.ruins.join(", "));
     if (g === "tm" && !lido.time) { log("Falta o Time do Coração. Inclua uma linha \"Time do Coração: Nome/UF\" (o app já copia assim)."); return; }
     $(".ir").disabled = true; $(".parar").hidden = false; parar = false;
-    log("Vou colocar " + lido.jogos.length + " jogos na " + JOGOS[g].nome + ".");
-    var feitos = 0;
-    for (var i = 0; i < lido.jogos.length && !parar; i++) {
+    var sig = assinaturaLista(g, lido.jogos), pr = progressoCarrinho(g, lido.jogos), inicio = pr && pr.feitos < lido.jogos.length ? pr.feitos : 0;
+    var texto = $("textarea").value;
+    if (inicio) log("Continuando do jogo " + (inicio + 1) + ": os " + inicio + " primeiros já foram para o carrinho antes. (Se o carrinho foi esvaziado ou pago, toque em \u201cDo início\u201d.)");
+    else log("Vou colocar " + lido.jogos.length + " jogos na " + JOGOS[g].nome + ".");
+    var lim = limiteDiario(); if (!isNaN(lim)) log("Limite diário da Caixa nesta conta: R$ " + lim.toFixed(2).replace(".", ","));
+    var feitos = inicio;
+    guardar(KC, { sig: sig, feitos: feitos, total: lido.jogos.length, texto: texto, ts: Date.now() });
+    for (var i = inicio; i < lido.jogos.length && !parar; i++) {
       var j = lido.jogos[i], alvo = j.d.join(" ");
       if (!btCarrinho() || !numEl(g, 1)) { log("O volante sumiu da página (sessão expirada?). Parei no jogo " + (i + 1) + "."); break; }
       var ok = false;
@@ -898,18 +935,27 @@
         log("Não consegui confirmar o jogo " + (i + 1) + " (" + alvo + "). Vejo marcados: " + (vistos.join(" ") || "nenhum") + ". Parei. Toque em Diagnóstico e me mande o resultado.");
         break;
       }
-      var antes = total(), cAntes = contadorCarrinho();
+      var antes = total(), cAntes = contadorCarrinho(), va = valorAposta(), limA = limiteDiario();
+      if (!isNaN(limA) && !isNaN(antes) && !isNaN(va) && antes + va > limA + 0.001) {
+        log("Parei no jogo " + (i + 1) + ": ele custa R$ " + va.toFixed(2).replace(".", ",") + " e o carrinho já está em R$ " + antes.toFixed(2).replace(".", ",") + ", e o limite diário da Caixa é R$ " + limA.toFixed(2).replace(".", ",") + ".\n👉 Pague este carrinho (você mesmo) e continue amanhã, ou divida os jogos em dias diferentes. O progresso está guardado: depois é só tocar em \u201cContinuar\u201d.");
+        break;
+      }
       btCarrinho().click();
       var entrou = false;
-      for (var z = 0; z < 40; z++) {
+      for (var z = 0; z < 75; z++) {
         await wait(200);
         var t = total(), c = contadorCarrinho();
         if (!isNaN(t) && t > (isNaN(antes) ? 0 : antes) + 0.001) { entrou = true; break; }
         if (!isNaN(c) && c > (isNaN(cAntes) ? 0 : cAntes)) { entrou = true; break; }
         if (isNaN(antes) && isNaN(cAntes) && z > 4 && !selecionados(g).length) { entrou = true; break; } // site limpou o volante após incluir
       }
-      if (!entrou) { log("O site não confirmou a inclusão do jogo " + (i + 1) + ". Parei. Se apareceu alguma mensagem na tela, leia; se pediu login, entre de novo e rode só os jogos que faltam."); break; }
+      if (!entrou) {
+        var msg = mensagemTela();
+        log("O site não confirmou a inclusão do jogo " + (i + 1) + (msg ? ". A Caixa mostrou: \u201c" + msg + "\u201d" : "") + ".\n👉 Se pediu login, entre de novo. Se o site ficou lento, atualize a página (F5), abra o robô e toque em \u201cContinuar do jogo " + (i + 1) + "\u201d: a lista volta sozinha e eu sigo de onde parei.");
+        break;
+      }
       feitos++;
+      guardar(KC, { sig: sig, feitos: feitos, total: lido.jogos.length, texto: texto, ts: Date.now() });
       barra.style.width = (feitos / lido.jogos.length) * 100 + "%";
       var tt = total();
       if (feitos === 1 || feitos % 5 === 0 || feitos === lido.jogos.length) log(feitos + " de " + lido.jogos.length + " no carrinho" + (isNaN(tt) ? "" : " · total R$ " + tt.toFixed(2).replace(".", ",")));
@@ -921,7 +967,12 @@
     if (feitos) {
       var tf = total();
       log("Pronto: " + feitos + " de " + lido.jogos.length + " jogos no carrinho." + (isNaN(tf) ? "" : " Total do carrinho: R$ " + tf.toFixed(2).replace(".", ",") + ".") + "\nAbra o carrinho, confira as dezenas e faça o pagamento você mesmo. O robô não mexe no pagamento.");
-      if (feitos < lido.jogos.length) log("Para continuar depois, apague da caixa os " + feitos + " primeiros jogos e clique de novo.");
     }
+    if (feitos >= lido.jogos.length) apagarGuardado(KC);
+    atualizarBotaoCarrinho();
   };
+  $(".doInicio").onclick = function () { apagarGuardado(KC); atualizarBotaoCarrinho(); log("Ok: a próxima vez começa do primeiro jogo da lista."); };
+  $("textarea").addEventListener("input", function () { atualizarBotaoCarrinho(); });
+  atualizarBotaoCarrinho();
+  if (lerGuardado(KC) && !naApostas()) log("Tenho uma lista guardada (" + lerGuardado(KC).feitos + " de " + lerGuardado(KC).total + " jogos já no carrinho). Toque em \u201cContinuar\u201d ou em \u201cDo início\u201d.");
 })();
