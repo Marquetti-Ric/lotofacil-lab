@@ -16,7 +16,8 @@
     qn: { nome: "Quina", max: 80, min: 5, maxSel: 15 },
     mm: { nome: "+Milionária", max: 50, min: 6, maxSel: 12 },
     tm: { nome: "Timemania", max: 80, min: 10, maxSel: 10 },
-    lm: { nome: "Lotomania", max: 100, min: 50, maxSel: 50 }
+    lm: { nome: "Lotomania", max: 100, min: 50, maxSel: 50 },
+    ds: { nome: "Dia de Sorte", max: 31, min: 7, maxSel: 15 }
   };
   var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   var pad = function (n) { return n === 100 ? "00" : (n < 10 ? "0" : "") + n; }; // Lotomania: 00 = 100
@@ -33,7 +34,8 @@
     if (/LOTOFACIL/.test(s)) return "lf";
     if (/LOTOMANIA/.test(s)) return "lm";
     if (/TIMEMANIA/.test(s)) return "tm";
-    if (/DUPLA ?SENA|DIA DE SORTE|SUPER ?SETE|LOTECA|FEDERAL/.test(s)) return null;
+    if (/DIA ?DE ?SORTE/.test(s)) return "ds";
+    if (/DUPLA ?SENA|SUPER ?SETE|LOTECA|FEDERAL/.test(s)) return null;
     if (/MEGA ?SENA|MEGA DA VIRADA/.test(s)) return "ms";
     if (/QUINA/.test(s)) return "qn"; // Quina, Quina Friday, Quina de São João...
     return null;
@@ -308,11 +310,12 @@
     });
     return best;
   }
-  function areaTime() {
+  function areaTime(re) {
+    re = re || /TIME DO CORACAO/;
     var ls = document.querySelectorAll("h1, h2, h3, h4, h5, p, span, label, div, strong, legend");
     for (var i = 0; i < ls.length; i++) {
       var t = norm(ls[i].innerText);
-      if (vis(ls[i]) && /TIME DO CORACAO/.test(t) && t.length < 80) { var c = ls[i]; for (var k = 0; k < 4 && c.parentElement; k++) { c = c.parentElement; if (c.querySelectorAll("img, li, option, [role=option], [ng-click], button, input").length >= 2) return c; } return c; }
+      if (vis(ls[i]) && re.test(t) && t.length < 80) { var c = ls[i]; for (var k = 0; k < 4 && c.parentElement; k++) { c = c.parentElement; if (c.querySelectorAll("img, li, option, a, [role=option], [ng-click], button, input").length >= 2) return c; } return c; }
     }
     return null;
   }
@@ -375,6 +378,40 @@
     if (ok === false) return null;
     return (rotulos(ach.el)[0] || base) + (ok ? "" : " (não consegui confirmar na tela; confira)");
   }
+  // Mês de Sorte (Dia de Sorte): lista de seleção, botões com o nome, a abreviação ou o número do mês
+  var MESES_N = ["JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
+  function mesIndice(t) { t = norm(t); var n = parseInt(t, 10); if (n >= 1 && n <= 12 && /^\d{1,2}$/.test(t)) return n - 1; for (var i = 0; i < 12; i++) if (t === MESES_N[i] || t === MESES_N[i].slice(0, 3)) return i; return -1; }
+  async function escolherMes(nome) {
+    var alvo = mesIndice(nome); if (alvo < 0) return null;
+    var sels = document.querySelectorAll("select");
+    for (var i = 0; i < sels.length; i++) {
+      if (box.contains(sels[i])) continue;
+      var opts = Array.prototype.filter.call(sels[i].options, function (o) { return mesIndice(o.text) >= 0; });
+      if (opts.length < 10) continue;
+      var op = opts.filter(function (o) { return mesIndice(o.text) === alvo; })[0];
+      if (!op) continue;
+      sels[i].value = op.value; sels[i].dispatchEvent(new Event("input", { bubbles: true })); sels[i].dispatchEvent(new Event("change", { bubbles: true }));
+      return ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"][alvo];
+    }
+    var area = areaTime(/MES (DE|DA) SORTE/);
+    var acha = function (raiz) {
+      var c = (raiz || document).querySelectorAll("a, button, li, label, span, div, td, img, [ng-click], [role=option], [role=button]"), melhor = null, ma = 1e9;
+      Array.prototype.forEach.call(c, function (el) {
+        if (!vis(el) || box.contains(el)) return;
+        if (mapa && Object.keys(mapa).some(function (k) { return mapa[k] === el || mapa[k].contains(el) || el.contains(mapa[k]); })) return; // não é o volante de números
+        var ok = rotulos(el).some(function (t) { return t.length < 20 && !/^\d+$/.test(t) && mesIndice(t) === alvo; });
+        if (!ok) return;
+        var r = el.getBoundingClientRect(), a = r.width * r.height; if (a < ma) { ma = a; melhor = el; }
+      });
+      return melhor;
+    };
+    var el = (area && acha(area)) || null;
+    if (!el && area) { var trig = area.querySelector("[role=combobox], .ng-select-container, mat-select, .dropdown-toggle, button, [ng-click]"); if (trig && vis(trig)) { clicarCentro(trig); await wait(600); el = acha(null); } }
+    if (!el) return null;
+    try { el.scrollIntoView({ block: "center" }); } catch (e) {}
+    await wait(120); clicarCentro(el); await wait(400);
+    return ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"][alvo];
+  }
   // clica como uma pessoa, no centro do elemento
   function clicarCentro(el) {
     var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, alvo = document.elementFromPoint(x, y);
@@ -387,7 +424,7 @@
     var cfg = JOGOS[g], jogos = [], ruins = [], time = null;
     texto.split(/\r?\n/).forEach(function (linha, i) {
       if (!linha.trim()) return;
-      var mt = linha.match(/time do cora[cç][aã]o\s*:\s*(.+)$/i);
+      var mt = linha.match(/(?:time do cora[cç][aã]o|m[eê]s (?:de|da) sorte)\s*:\s*(.+)$/i);
       if (mt) { time = mt[1].trim(); return; }
       var limpa = linha.replace(/^\s*\d{1,3}\s*[:.)\-]\s+/, "");
       var partes = limpa.split(/\s*(?:\||\+|trevos?:?)\s*/i);
@@ -425,7 +462,7 @@
     return "<" + el.tagName.toLowerCase() + at + (r.width ? " [" + Math.round(r.width) + "x" + Math.round(r.height) + "]" : "") + ">" + t + filhos + "</" + el.tagName.toLowerCase() + ">";
   }
   function diagnostico() {
-    var g = jogoDaPagina(), d = { robo: "v9", rota: location.hash || location.pathname, titulo: document.title, detectado: detectar(), escolhido: g };
+    var g = jogoDaPagina(), d = { robo: "v10", rota: location.hash || location.pathname, titulo: document.title, detectado: detectar(), escolhido: g };
     d.titulos = Array.prototype.slice.call(document.querySelectorAll("h1, h2, h3")).filter(vis).slice(0, 6).map(function (h) { return h.innerText.trim().slice(0, 60); });
     if (g) {
       mapa = mapear(g);
@@ -444,6 +481,7 @@
       d.trevosPontos = Object.keys(trevosPorPontos() || {}).length;
       if (f) d.trevosFaixa = Array.prototype.filter.call(document.body.querySelectorAll("*"), function (e) { if (box.contains(e)) return false; var r = e.getBoundingClientRect(); return r.width && r.top >= f.top - 1 && r.bottom <= f.bottom + 1; }).slice(0, 40).map(function (e) { var r = e.getBoundingClientRect(); return desc(e) + " " + Math.round(r.width) + "x" + Math.round(r.height) + "@" + Math.round(r.left); });
     }
+    if (g === "ds") { d.selects = document.querySelectorAll("select").length; var am = areaTime(/MES (DE|DA) SORTE/); d.mesArea = desc(am); if (am) d.mesHtml = esqueleto(am, 0).slice(0, 3500); }
     if (g === "tm") { d.selects = document.querySelectorAll("select").length; var at = areaTime(); d.timeArea = desc(at); if (at) d.timeHtml = esqueleto(at, 0).slice(0, 3500); }
     return d;
   }
@@ -729,7 +767,7 @@
     return typeof v;
   }
   async function diagPremios() {
-    var d = { robo: "v9", rota: location.hash, tabela: (lerLinhas() || []).length + " linhas", paginacao: null, selects: [], aplicar: desc(botaoD(/^APLICAR$/)), guardado: null, pedidos: [], moldura: null };
+    var d = { robo: "v10", rota: location.hash, tabela: (lerLinhas() || []).length + " linhas", paginacao: null, selects: [], aplicar: desc(botaoD(/^APLICAR$/)), guardado: null, pedidos: [], moldura: null };
     var pg = paginacao(); if (pg) d.paginacao = "página " + pg.atual + " de " + pg.total;
     d.selects = selectsD().map(function (s, i) { return { i: i, id: s.id || "", ng: s.getAttribute("ng-model") || s.getAttribute("formcontrolname") || s.getAttribute("name") || "", atual: s.options[s.selectedIndex] ? s.options[s.selectedIndex].text.trim() : "", opcoes: Array.prototype.map.call(s.options, function (o) { return o.text.trim(); }).slice(0, 15) }; });
     var e = lerEstado(); if (e) d.guardado = { parou: e.parou, total: e.total, filtros: e.filtros, apostas: (e.todas || []).length };
@@ -802,7 +840,7 @@
   box.id = "lflab-robo";
   var opts = "<option value='auto'>Automático</option>" + Object.keys(JOGOS).map(function (k) { return "<option value='" + k + "'>" + JOGOS[k].nome + "</option>"; }).join("");
   box.innerHTML = "<style>" + css + "</style><button class='x' title='Fechar'>×</button>" +
-    "<h3>Robô do Lotofácil Lab <small style='font-weight:400;color:#888'>v9</small></h3><div class='row'><span>Modalidade:</span><select class='modal'>" + opts + "</select><span class='jogo small'></span></div>" +
+    "<h3>Robô do Lotofácil Lab <small style='font-weight:400;color:#888'>v10</small></h3><div class='row'><span>Modalidade:</span><select class='modal'>" + opts + "</select><span class='jogo small'></span></div>" +
     "<textarea placeholder='Cole aqui os jogos, um por linha.\nEx.: 01 02 05 07 09 10 13 14 16 18 20 22 23 24 25'></textarea>" +
     "<div class='row'><button class='sec colar'>Colar</button><button class='go ir'>Colocar no carrinho</button><button class='sec doInicio' hidden>Do início</button><button class='sec parar' hidden>Parar</button><button class='sec diag'>Diagnóstico</button></div><div class='row'><button class='go premios' style='background:#19794a'>Conferir prêmios não resgatados</button><button class='sec recomecar' hidden>Recomeçar</button><label style='font-size:12.5px'><input type='checkbox' class='autoRec' checked> recarregar a lista sozinho quando o site ficar lento</label><label style='font-size:12.5px'><input type='checkbox' class='atalho' checked> usar o filtro “Premiadas” da Caixa, se houver</label></div>" +
     "<div class='bar'><i></i></div><div class='log'>Entre na sua conta, abra a página da modalidade e cole os jogos. O robô só monta o carrinho: a conferência e o pagamento são seus.</div>";
@@ -881,6 +919,7 @@
     if (!lido.jogos.length) { log("Nenhum jogo válido para a " + JOGOS[g].nome + ". Confira se colou na página certa."); return; }
     if (lido.ruins.length) log("Ignorando linhas inválidas: " + lido.ruins.join(", "));
     if (g === "tm" && !lido.time) { log("Falta o Time do Coração. Inclua uma linha \"Time do Coração: Nome/UF\" (o app já copia assim)."); return; }
+    if (g === "ds" && !lido.time) { log("Falta o Mês de Sorte. Inclua uma linha \"Mês de Sorte: Março\" (o app já copia assim)."); return; }
     $(".ir").disabled = true; $(".parar").hidden = false; parar = false;
     var sig = assinaturaLista(g, lido.jogos), pr = progressoCarrinho(g, lido.jogos), inicio = pr && pr.feitos < lido.jogos.length ? pr.feitos : 0;
     var texto = $("textarea").value;
@@ -920,6 +959,12 @@
           var okT = false;
           for (var wt = 0; wt < 15; wt++) { if (trevosSel(tmap).join(" ") === alvoT) { okT = true; break; } await wait(150); }
           if (!okT) { log("Marquei os trevos " + alvoT + ", mas a página mostra: " + (trevosSel(tmap).join(" ") || "nenhum") + ". Tentando de novo…"); continue; }
+        }
+        if (g === "ds") {
+          var mesOk = await escolherMes(lido.time);
+          if (!mesOk) { log("Não encontrei o mês \"" + lido.time + "\" na página. Parei: escolha o Mês de Sorte à mão e toque em Diagnóstico para eu ajustar o robô."); parar = true; break; }
+          if (i === inicio && tent === 0) log("Mês de Sorte: " + mesOk);
+          await wait(300);
         }
         if (g === "tm") {
           var escolhido = await escolherTime(lido.time);
