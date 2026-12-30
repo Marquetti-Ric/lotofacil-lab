@@ -8,7 +8,10 @@ const JOGOS = {
   tm: { caixa: "timemania", alt: "timemania", n: 7 },
   lm: { caixa: "lotomania", alt: "lotomania", n: 20 },
   qn: { caixa: "quina", alt: "quina", n: 5 },
+  ds: { caixa: "diadesorte", alt: "diadesorte", n: 7 },
 };
+const MESES = ["JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
+const normMes = (m) => { const s = String(m || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim(); const n = parseInt(s, 10); if (n >= 1 && n <= 12) return MESES[n - 1]; return MESES.find((x) => s.startsWith(x.slice(0, 3))) || ""; };
 const ALIAS = { "BRASIL DE PELOTAS/RS": "BRASIL/RS", "SAORAIMUNDO/RR": "SAO RAIMUNDO/RR", "SAMP CORREA/MA": "SAMPAIO CORREA/MA", "CEILANDIA ESPORTE/DF": "CEILANDIA/DF", "ATLETICO-MG/MG": "ATLETICO/MG", "VIORIA/BA": "VITORIA/BA", "CONFIANCA SAF/SE": "CONFIANCA/SE", "ATLETICO/PR": "ATHLETICO/PR" };
 const normTime = (t) => { const s = String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").replace(/ \//g, "/").trim(); return ALIAS[s] || s; };
 const pad = (x) => String(x).padStart(2, "0");
@@ -37,14 +40,16 @@ function linha(g, d) {
     l += `;${tr.join(",")}`;
   }
   if (g === "tm") l += `;${normTime(d.nomeTimeCoracaoMesSorte ?? d.timeCoracao ?? "")}`;
+  if (g === "ds") { const m = normMes(d.nomeTimeCoracaoMesSorte ?? d.mesSorte ?? ""); if (!m) return null; l += `;${m}`; }
   return { conc, l };
 }
-async function sorteio(g, n) {
+async function sorteio(g, n, altPrimeiro = false) {
   const c = JOGOS[g];
   const urls = [
     `https://servicebus2.caixa.gov.br/portaldeloterias/api/${c.caixa}${n ? "/" + n : ""}`,
     `https://loteriascaixa-api.herokuapp.com/api/${c.alt}/${n || "latest"}`,
   ];
+  if (altPrimeiro) urls.reverse();
   for (const u of urls) { const d = await getJSON(u); const x = d && linha(g, d); if (x) return x; }
   return null;
 }
@@ -52,12 +57,24 @@ async function sorteio(g, n) {
 let mudou = false;
 for (const g of Object.keys(JOGOS)) {
   const arq = `data/${g}.txt`;
-  const linhas = readFileSync(arq, "utf8").trim().split("\n");
-  const ultimo = Math.max(...linhas.map((l) => parseInt(l, 10)));
+  let txt = ""; try { txt = readFileSync(arq, "utf8"); } catch {}
+  const linhas = txt.trim() ? txt.trim().split("\n") : [];
+  const ultimo = linhas.length ? Math.max(...linhas.map((l) => parseInt(l, 10))) : 0;
   const atual = await sorteio(g, null);
   if (!atual) { console.log(`${g}: sem resposta das fontes`); continue; }
   const novos = [];
-  for (let c = ultimo + 1; c <= atual.conc; c++) {
+  const falta = atual.conc - ultimo;
+  if (falta > 30) {
+    // carga inicial (histórico inteiro): busca em blocos paralelos, fonte alternativa primeiro
+    for (let c = ultimo + 1; c <= atual.conc; c += 10) {
+      const lote = [];
+      for (let k = c; k < Math.min(c + 10, atual.conc + 1); k++) lote.push(k === atual.conc ? Promise.resolve(atual) : sorteio(g, k, true));
+      const res = await Promise.all(lote);
+      const furo = res.findIndex((x) => !x);
+      if (furo >= 0) { res.slice(0, furo).forEach((x) => novos.push(x.l)); console.log(`${g}: parei no concurso ${c + furo}`); break; }
+      res.forEach((x) => novos.push(x.l));
+    }
+  } else for (let c = ultimo + 1; c <= atual.conc; c++) {
     const x = c === atual.conc ? atual : await sorteio(g, c);
     if (!x) { console.log(`${g}: não consegui o concurso ${c}`); break; }
     novos.push(x.l);
